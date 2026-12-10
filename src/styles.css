@@ -118,7 +118,6 @@ main { display: flex; flex-direction: column; gap: 20px; }
   font-weight: 800;
   width: fit-content;
 }
-.upcoming-area { font-weight: 700; color: var(--muted); }
 
 form { display: flex; flex-direction: column; gap: 16px; }
 label { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 14px; }

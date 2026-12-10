@@ -39,11 +39,12 @@ irmão ou outro.
 | --- | --- |
 | Nome completo | Sim |
 | Data de aniversário (dd/mm/aaaa) | Sim |
-| Área que ensina (ex.: Matemática, Português) | Sim |
 
 Voluntários não preenchem pai, mãe, responsável principal nem parentesco.
 Na lista por mês e na faixa **Próximos aniversários**, eles aparecem com o
-selo **"Voluntário / Professor"** e a área que ensinam ("Ensina: ...").
+selo **"Voluntário / Professor"**, só com nome e data (dia/mês) — a idade
+dos voluntários não é mostrada em lugar nenhum. Alunos mostram a idade
+normalmente.
 
 ## Validação
 
@@ -52,7 +53,6 @@ selo **"Voluntário / Professor"** e a área que ensinam ("Ensina: ...").
   `Ana`, `123` ou `!!!`.
 - **Pai / mãe:** opcionais, mas quando preenchidos seguem a mesma regra de
   nome.
-- **Área que ensina (voluntário):** obrigatória, de 2 a 80 caracteres.
 - **Data de aniversário:** máscara `dd/mm/aaaa`, com checagem de data real
   (rejeita 31/02 e 29/02 em ano não bissexto), rejeita datas futuras. Para
   alunos, exige ano de 1996 em diante (janela de 30 anos); essa janela **não**
@@ -67,9 +67,10 @@ selo **"Voluntário / Professor"** e a área que ensinam ("Ensina: ...").
 ## Funcionalidades
 
 - Lista de aniversariantes na mesma página, organizada por mês, com alunos
-  e voluntários/professores (estes com selo e área que ensinam).
-- Faixa **Próximos aniversários** com quantos dias faltam e quantos anos a
-  pessoa faz.
+  e voluntários/professores (estes só com o selo "Voluntário / Professor",
+  sem idade).
+- Faixa **Próximos aniversários** com quantos dias faltam; alunos mostram
+  também quantos anos fazem, voluntários não mostram a idade.
 - Busca pelo nome.
 - Editar (formulário pré-preenchido, com Salvar alterações / Cancelar) e
   remover com confirmação.

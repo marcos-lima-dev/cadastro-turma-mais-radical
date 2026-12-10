@@ -131,7 +131,6 @@ const emptyForm = {
   motherName: '',
   guardianName: '',
   kinship: '',
-  teachingArea: '',
 }
 
 export default function App() {
@@ -167,7 +166,6 @@ export default function App() {
       motherName: '',
       guardianName: '',
       kinship: '',
-      teachingArea: '',
     }))
     setWarning('')
     setSuccess('')
@@ -183,12 +181,7 @@ export default function App() {
     const parsed = displayToIso(form.birthday, form.personType)
     if (parsed.error) nextErrors.birthday = parsed.error
 
-    if (isVol) {
-      const area = (form.teachingArea || '').trim()
-      if (!area) nextErrors.teachingArea = 'Escreva a área que você ensina.'
-      else if (area.length < 2) nextErrors.teachingArea = 'A área precisa ter ao menos 2 caracteres.'
-      else if (area.length > 80) nextErrors.teachingArea = 'A área precisa ter no máximo 80 caracteres.'
-    } else {
+    if (!isVol) {
       if (form.fatherName.trim()) {
         const err = nameError(form.fatherName, 'Nome completo do pai')
         if (err) nextErrors.fatherName = err
@@ -250,7 +243,6 @@ export default function App() {
       motherName: isVol ? '' : normalizeName(form.motherName),
       guardianName: isVol ? '' : normalizeName(form.guardianName),
       kinship: isVol ? '' : form.kinship,
-      teachingArea: isVol ? (form.teachingArea || '').trim() : '',
     }
 
     if (editingId) {
@@ -275,7 +267,6 @@ export default function App() {
       motherName: reg.motherName || '',
       guardianName: reg.guardianName || '',
       kinship: reg.kinship || '',
-      teachingArea: reg.teachingArea || '',
     })
     setEditingId(reg.id)
     setErrors({})
@@ -429,19 +420,7 @@ export default function App() {
               {errors.birthday && <span className="field-error">{errors.birthday}</span>}
             </label>
 
-            {isVol ? (
-              <label>
-                Área que ensina*
-                <input
-                  type="text"
-                  value={form.teachingArea}
-                  maxLength={80}
-                  placeholder="Ex.: Matemática, Português…"
-                  onChange={(e) => setField('teachingArea', e.target.value)}
-                />
-                {errors.teachingArea && <span className="field-error">{errors.teachingArea}</span>}
-              </label>
-            ) : (
+            {!isVol && (
               <>
                 <div className="row">
                   <label>
@@ -522,12 +501,9 @@ export default function App() {
                       ? 'é hoje!'
                       : r.next.days === 1
                         ? 'em 1 dia'
-                        : `em ${r.next.days} dias`}{' '}
-                    · faz {r.next.age} anos
+                        : `em ${r.next.days} dias`}
+                    {!isVolunteer(r) && <> · faz {r.next.age} anos</>}
                   </span>
-                  {isVolunteer(r) && r.teachingArea && (
-                    <span className="upcoming-area">Ensina: {r.teachingArea}</span>
-                  )}
                   <span className="upcoming-date">
                     {String(r.next.date.getDate()).padStart(2, '0')}/
                     {String(r.next.date.getMonth() + 1).padStart(2, '0')}
@@ -573,11 +549,9 @@ export default function App() {
                         <span className="badge-volunteer">Voluntário / Professor</span>
                       )}
                       <span className="reg-date">
-                        {d}/{m} · faz {next.age} anos
+                        {d}/{m}{!vol && <> · faz {next.age} anos</>}
                       </span>
-                      {vol ? (
-                        <span className="reg-meta">Ensina: {r.teachingArea}</span>
-                      ) : (
+                      {!vol && (
                         <span className="reg-meta">
                           Responsável: {r.guardianName} ({r.kinship})
                           {r.fatherName ? ` · Pai: ${r.fatherName}` : ''}
