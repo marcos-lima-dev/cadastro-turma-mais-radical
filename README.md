@@ -1,13 +1,14 @@
-# Cadastro — Pais e Responsáveis | Turma Mais Radical
+# Cadastro de Alunos | Turma Mais Radical
 
 Formulário em React + Vite para cadastrar alunos (pelos pais e responsáveis)
 e voluntários/professores (por eles mesmos) da Turma Mais Radical e gerar a
 lista de aniversariantes da turma. Visual jovem e despojado: fundo pêssego,
 laranja vibrante (`#ff5722`), fonte Montserrat, balões e cartões estilo
-adesivo. A imagem do topo é a ilustração enviada pelo MARCOS (seis jovens
-sorrindo com estrelas coloridas), em versão otimizada: WebP, 1600px de
-largura, ~137 KB (`public/header-turma-mais-radical-1600.webp`), para não
-pesar o carregamento.
+adesivo. A imagem do topo é a ilustração "Amizade Radical em Cores"
+enviada pelo MARCOS (jovens sorrindo da Turma Mais Radical), em versão
+otimizada: WebP, 1600px de largura, ~151 KB
+(`public/header-turma-mais-radical-amizade-1600.webp`), para não pesar o
+carregamento.
 
 ## Backend na Vercel (grátis) — como as funções funcionam de verdade
 
@@ -78,7 +79,7 @@ o cadastro foi salvo**.
 
 ## Campos
 
-No começo do formulário, pergunta-se **"Quem está se cadastrando?"**:
+No começo do formulário, pergunta-se **"Quem está sendo cadastrado?"**:
 
 ### Aluno (cadastro feito pelos pais/responsáveis)
 
@@ -232,7 +233,7 @@ cadastro-turma-mais-radical/
 ├── scripts/
 │   └── generate-admin-hash.js      # gera o hash da senha do admin
 ├── public/
-│   └── header-turma-mais-radical-1600.webp
+│   └── header-turma-mais-radical-amizade-1600.webp
 └── src/
     ├── main.jsx
     ├── App.jsx

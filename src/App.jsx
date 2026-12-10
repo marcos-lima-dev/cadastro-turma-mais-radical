@@ -651,13 +651,13 @@ export default function App() {
       <header className="hero">
         <img
           className="hero-image"
-          src="/header-turma-mais-radical-1600.webp"
-          alt="Ilustração de jovens sorrindo da Turma Mais Radical, com estrelas coloridas"
+          src="/header-turma-mais-radical-amizade-1600.webp"
+          alt="Ilustração Amizade Radical em Cores: jovens sorrindo da Turma Mais Radical"
           width="1600"
-          height="511"
+          height="533"
         />
         <p className="hero-eyebrow">Turma Mais Radical</p>
-        <h1>Cadastro de Pais e Responsáveis</h1>
+        <h1>Cadastro de Alunos</h1>
         <p className="hero-sub">
           Preencha os dados do aluno e do responsável — ou cadastre-se como
           voluntário/professor — para montar a lista de aniversariantes da
@@ -744,7 +744,7 @@ export default function App() {
 
           <form onSubmit={handleSubmit} noValidate>
             <fieldset className="type-choice">
-              <legend>Quem está se cadastrando?*</legend>
+              <legend>Quem está sendo cadastrado?*</legend>
               <label className={`type-option ${form.personType === 'aluno' ? 'selected' : ''}`}>
                 <input
                   type="radio"
