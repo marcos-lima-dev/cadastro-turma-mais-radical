@@ -532,10 +532,10 @@ export default function App() {
           body: record,
           token: admin.token,
         })
-        setSuccess(`Cadastro de ${record.studentName} atualizado!`)
+        setSuccess('Cadastro realizado com sucesso! 🎉🎉🎉')
       } else {
         await api('/api/registrations', { method: 'POST', body: record })
-        setSuccess(`Cadastro de ${record.studentName} salvo na planilha!`)
+        setSuccess('Cadastro realizado com sucesso! 🎉🎉🎉')
       }
       setForm(emptyForm)
       setEditingId(null)
