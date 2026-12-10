@@ -228,3 +228,36 @@ input:focus, select:focus {
 .reg-actions button.danger { border-color: var(--red-border); color: var(--red-border); }
 
 footer { text-align: center; color: var(--muted); font-size: 13px; font-weight: 600; margin-top: 24px; }
+.footer-admin-link {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--muted);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 4px;
+}
+.admin-login { margin-bottom: 20px; }
+.admin-login .actions { margin-top: 4px; }
+.admin-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: #ede7f6;
+  border-color: #7e57c2;
+  color: #4a148c;
+}
+.admin-banner .btn-ghost { padding: 6px 14px; margin-left: auto; }
+.address-group {
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+}
+.address-group legend { font-weight: 800; font-size: 14px; padding: 0 6px; }

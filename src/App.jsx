@@ -1,11 +1,79 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 const STORAGE_KEY = 'turma-mais-radical-registrations-v1'
+const ADMIN_ACCOUNTS_KEY = 'turma-mais-radical-admins-v1'
+const ADMIN_SESSION_KEY = 'turma-mais-radical-admin-session-v1'
+const ADMIN_SESSION_MS = 12 * 60 * 60 * 1000 // 12 horas
 const KINSHIPS = ['Pai', 'Mãe', 'Avó', 'Avô', 'Tia', 'Tio', 'Irmã', 'Irmão', 'Outro']
 const MONTHS = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ]
+
+// ---------- administradores (login individual) ----------
+// ATENÇÃO — limitação desta versão standalone (sem servidor): o bloqueio
+// de edição/remoção é feito só no navegador (client-side). A senha fica
+// guardada apenas como hash com salt no localStorage DESTE navegador, e
+// um usuário com conhecimento técnico poderia contornar a trava no
+// navegador. A versão feita no Muse tem a trava também no servidor.
+// Nenhuma senha, token ou credencial está (nem pode estar) neste código.
+const ADMIN_EMAILS = [
+  { email: 'desousalimaoficial@gmail.com', name: 'Marcos' },
+  { email: 'lourdesfotocartoriobeta@gmail.com', name: 'Lourdes' },
+]
+const adminByEmail = (email) =>
+  ADMIN_EMAILS.find((a) => a.email === (email || '').trim().toLowerCase())
+
+// SHA-256 via Web Crypto (https/localhost); com fallback para um hash
+// simples com salt caso o Web Crypto não esteja disponível.
+async function sha256Hex(text) {
+  if (window.crypto && window.crypto.subtle) {
+    const buf = await window.crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(text),
+    )
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+  }
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0')
+}
+
+function loadAdminAccounts() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(ADMIN_ACCOUNTS_KEY) || '{}')
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveAdminAccounts(accounts) {
+  try {
+    localStorage.setItem(ADMIN_ACCOUNTS_KEY, JSON.stringify(accounts))
+  } catch {
+    // armazenamento indisponível
+  }
+}
+
+function loadAdminSession() {
+  try {
+    const session = JSON.parse(localStorage.getItem(ADMIN_SESSION_KEY) || 'null')
+    if (!session || !session.email || !session.expiresAt) return null
+    if (Date.now() > session.expiresAt) return null
+    const admin = adminByEmail(session.email)
+    return admin ? { email: admin.email, name: admin.name } : null
+  } catch {
+    return null
+  }
+}
 
 // ---------- validação ----------
 
@@ -37,6 +105,49 @@ function maskDateInput(value) {
   if (digits.length <= 2) return digits
   if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+}
+
+function maskWhatsAppInput(value) {
+  const digits = (value || '').replace(/\D/g, '').slice(0, 11)
+  if (digits.length <= 2) return digits.length ? `(${digits}` : ''
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`
+  if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`
+}
+
+function whatsappError(value, label) {
+  const digits = (value || '').replace(/\D/g, '')
+  if (!digits) return `${label} é obrigatório.`
+  if (digits.length !== 11) {
+    return `${label} precisa ter DDD + 9 dígitos, ex.: (21) 99999-9999.`
+  }
+  const ddd = Number(digits.slice(0, 2))
+  if (ddd < 11 || ddd > 99) return `${label} precisa de um DDD válido (11 a 99).`
+  if (digits[2] !== '9') {
+    return `${label} precisa ser um celular com 9 na frente, ex.: (21) 99999-9999.`
+  }
+  return ''
+}
+
+function maskCepInput(value) {
+  const digits = (value || '').replace(/\D/g, '').slice(0, 8)
+  if (digits.length <= 5) return digits
+  return `${digits.slice(0, 5)}-${digits.slice(5)}`
+}
+
+function cepError(value) {
+  const digits = (value || '').replace(/\D/g, '')
+  if (!digits) return 'CEP é obrigatório.'
+  if (digits.length !== 8) return 'CEP precisa ter 8 dígitos, ex.: 25220-000.'
+  if (digits === '00000000') return 'CEP inválido.'
+  return ''
+}
+
+function requiredTextError(value, label, maxLength = 120) {
+  const text = (value || '').trim()
+  if (!text) return `${label} é obrigatório.`
+  if (text.length > maxLength) return `${label} precisa ter no máximo ${maxLength} caracteres.`
+  return ''
 }
 
 // Retorna { iso, day, month, year } ou { error }
@@ -131,6 +242,13 @@ const emptyForm = {
   motherName: '',
   guardianName: '',
   kinship: '',
+  studentWhatsApp: '',
+  guardianWhatsApp: '',
+  cep: '',
+  street: '',
+  number: '',
+  neighborhood: '',
+  city: '',
 }
 
 export default function App() {
@@ -143,6 +261,17 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [deleteId, setDeleteId] = useState(null)
 
+  // ---------- admin ----------
+  const [admin, setAdmin] = useState(loadAdminSession)
+  const [showAdminLogin, setShowAdminLogin] = useState(false)
+  const [adminStep, setAdminStep] = useState('email') // email | setup | password
+  const [adminEmail, setAdminEmail] = useState('')
+  const [adminPassword, setAdminPassword] = useState('')
+  const [adminPasswordConfirm, setAdminPasswordConfirm] = useState('')
+  const [adminError, setAdminError] = useState('')
+  const [adminBusy, setAdminBusy] = useState(false)
+  const adminLoginRef = useRef(null)
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(registrations))
@@ -151,8 +280,123 @@ export default function App() {
     }
   }, [registrations])
 
+  useEffect(() => {
+    if (showAdminLogin && !admin && adminLoginRef.current) {
+      adminLoginRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      const emailInput = document.getElementById('admin-email')
+      if (emailInput) emailInput.focus()
+    }
+  }, [showAdminLogin, admin])
+
+  const openAdminLogin = () => {
+    setShowAdminLogin(true)
+    setAdminStep('email')
+    setAdminError('')
+    setAdminPassword('')
+    setAdminPasswordConfirm('')
+  }
+
+  function startAdminSession(adminInfo) {
+    setAdmin(adminInfo)
+    try {
+      localStorage.setItem(
+        ADMIN_SESSION_KEY,
+        JSON.stringify({ email: adminInfo.email, expiresAt: Date.now() + ADMIN_SESSION_MS }),
+      )
+    } catch {
+      // sem sessão persistida: o login vale só nesta aba
+    }
+    setShowAdminLogin(false)
+    setAdminEmail('')
+    setAdminPassword('')
+    setAdminPasswordConfirm('')
+    setAdminError('')
+  }
+
+  function handleAdminEmailSubmit(e) {
+    e.preventDefault()
+    const found = adminByEmail(adminEmail)
+    if (!found) {
+      setAdminError('Este e-mail não é de um administrador. Só Marcos e Lourdes podem entrar.')
+      return
+    }
+    const accounts = loadAdminAccounts()
+    setAdminStep(accounts[found.email] ? 'password' : 'setup')
+    setAdminError('')
+    setAdminPassword('')
+    setAdminPasswordConfirm('')
+  }
+
+  async function handleAdminPasswordSubmit(e) {
+    e.preventDefault()
+    const found = adminByEmail(adminEmail)
+    if (!found) {
+      setAdminError('Este e-mail não é de um administrador.')
+      return
+    }
+    setAdminBusy(true)
+    setAdminError('')
+    try {
+      const accounts = loadAdminAccounts()
+      if (adminStep === 'setup') {
+        if (accounts[found.email]) {
+          setAdminError('A senha deste administrador já foi definida. Use o login com senha.')
+          setAdminStep('password')
+          return
+        }
+        if (adminPassword.length < 8) {
+          setAdminError('A senha precisa ter ao menos 8 caracteres.')
+          return
+        }
+        if (adminPassword !== adminPasswordConfirm) {
+          setAdminError('As senhas não conferem. Digite a mesma senha nos dois campos.')
+          return
+        }
+        const salt = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+        const hash = await sha256Hex(`${salt}:${adminPassword}`)
+        accounts[found.email] = { salt, hash }
+        saveAdminAccounts(accounts)
+        startAdminSession(found)
+        setSuccess(`Bem-vindo(a), ${found.name}! Você entrou como administrador.`)
+      } else {
+        const account = accounts[found.email]
+        if (!account) {
+          setAdminError('A senha deste administrador ainda não foi definida. Volte e crie sua senha.')
+          setAdminStep('setup')
+          return
+        }
+        const hash = await sha256Hex(`${account.salt}:${adminPassword}`)
+        if (hash !== account.hash) {
+          setAdminError('Senha incorreta. Tente de novo.')
+          return
+        }
+        startAdminSession(found)
+        setSuccess(`Bem-vindo(a), ${found.name}! Você entrou como administrador.`)
+      }
+    } finally {
+      setAdminBusy(false)
+    }
+  }
+
+  function handleAdminLogout() {
+    setAdmin(null)
+    setEditingId(null)
+    setForm(emptyForm)
+    setDeleteId(null)
+    try {
+      localStorage.removeItem(ADMIN_SESSION_KEY)
+    } catch {
+      // sem sessão para remover
+    }
+    setSuccess('Você saiu da área do administrador.')
+  }
+
   const setField = (key, value) => {
-    setForm((f) => ({ ...f, [key]: key === 'birthday' ? maskDateInput(value) : value }))
+    let masked = value
+    if (key === 'birthday') masked = maskDateInput(value)
+    if (key === 'studentWhatsApp' || key === 'guardianWhatsApp') masked = maskWhatsAppInput(value)
+    if (key === 'cep') masked = maskCepInput(value)
+    setForm((f) => ({ ...f, [key]: masked }))
     setErrors((e) => ({ ...e, [key]: '' }))
     setSuccess('')
   }
@@ -166,6 +410,7 @@ export default function App() {
       motherName: '',
       guardianName: '',
       kinship: '',
+      guardianWhatsApp: '',
     }))
     setWarning('')
     setSuccess('')
@@ -180,6 +425,30 @@ export default function App() {
 
     const parsed = displayToIso(form.birthday, form.personType)
     if (parsed.error) nextErrors.birthday = parsed.error
+
+    // WhatsApp: do aluno (ou do próprio voluntário) e do responsável (só aluno)
+    const studentWaErr = whatsappError(
+      form.studentWhatsApp,
+      isVol ? 'WhatsApp' : 'WhatsApp do aluno',
+    )
+    if (studentWaErr) nextErrors.studentWhatsApp = studentWaErr
+
+    if (!isVol) {
+      const guardianWaErr = whatsappError(form.guardianWhatsApp, 'WhatsApp do responsável')
+      if (guardianWaErr) nextErrors.guardianWhatsApp = guardianWaErr
+    }
+
+    // CEP e endereço: obrigatórios para os dois tipos
+    const cepErr = cepError(form.cep)
+    if (cepErr) nextErrors.cep = cepErr
+    const streetErr = requiredTextError(form.street, 'Rua / avenida')
+    if (streetErr) nextErrors.street = streetErr
+    const numberErr = requiredTextError(form.number, 'Número', 20)
+    if (numberErr) nextErrors.number = numberErr
+    const neighborhoodErr = requiredTextError(form.neighborhood, 'Bairro')
+    if (neighborhoodErr) nextErrors.neighborhood = neighborhoodErr
+    const cityErr = requiredTextError(form.city, 'Cidade')
+    if (cityErr) nextErrors.city = cityErr
 
     if (!isVol) {
       if (form.fatherName.trim()) {
@@ -230,6 +499,11 @@ export default function App() {
 
   function handleSubmit(e) {
     e.preventDefault()
+    // Edição só para administrador logado.
+    if (editingId && !admin) {
+      setErrors({ duplicate: 'Somente um administrador logado pode editar cadastros.' })
+      return
+    }
     const { ok, parsed } = validate()
     if (!ok || !parsed.iso) return
 
@@ -243,6 +517,13 @@ export default function App() {
       motherName: isVol ? '' : normalizeName(form.motherName),
       guardianName: isVol ? '' : normalizeName(form.guardianName),
       kinship: isVol ? '' : form.kinship,
+      studentWhatsApp: form.studentWhatsApp,
+      guardianWhatsApp: isVol ? '' : form.guardianWhatsApp,
+      cep: form.cep,
+      street: form.street.trim(),
+      number: form.number.trim(),
+      neighborhood: form.neighborhood.trim(),
+      city: form.city.trim(),
     }
 
     if (editingId) {
@@ -259,6 +540,7 @@ export default function App() {
   }
 
   function startEdit(reg) {
+    if (!admin) return
     setForm({
       personType: personTypeOf(reg),
       studentName: reg.studentName,
@@ -267,6 +549,13 @@ export default function App() {
       motherName: reg.motherName || '',
       guardianName: reg.guardianName || '',
       kinship: reg.kinship || '',
+      studentWhatsApp: reg.studentWhatsApp || '',
+      guardianWhatsApp: reg.guardianWhatsApp || '',
+      cep: reg.cep || '',
+      street: reg.street || '',
+      number: reg.number || '',
+      neighborhood: reg.neighborhood || '',
+      city: reg.city || '',
     })
     setEditingId(reg.id)
     setErrors({})
@@ -284,6 +573,7 @@ export default function App() {
   }
 
   function confirmDelete(id) {
+    if (!admin) return
     setRegistrations((list) => list.filter((r) => r.id !== id))
     setDeleteId(null)
     setSuccess('Cadastro removido.')
@@ -350,6 +640,90 @@ export default function App() {
           turma. É rapidinho!
         </p>
       </header>
+
+      {admin && (
+        <p className="alert alert-success admin-banner" role="status">
+          Você entrou como administrador: {admin.name} ({admin.email})
+          {' '}
+          <button type="button" className="btn-ghost" onClick={handleAdminLogout}>
+            Sair
+          </button>
+        </p>
+      )}
+
+      {showAdminLogin && !admin && (
+        <section className="card admin-login" id="admin-login" ref={adminLoginRef}>
+          <h2>Área do administrador</h2>
+          <p className="hint">
+            Só Marcos e Lourdes entram aqui. Cada um define a própria senha na
+            primeira entrada (mínimo 8 caracteres).
+          </p>
+          {adminError && <p className="alert alert-error" role="alert">{adminError}</p>}
+          {adminStep === 'email' && (
+            <form onSubmit={handleAdminEmailSubmit} noValidate>
+              <label>
+                E-mail do administrador*
+                <input
+                  id="admin-email"
+                  type="email"
+                  value={adminEmail}
+                  placeholder="Seu e-mail de administrador"
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                />
+              </label>
+              <div className="actions">
+                <button type="submit" className="btn-primary">Continuar</button>
+                <button type="button" className="btn-ghost" onClick={() => setShowAdminLogin(false)}>
+                  Voltar
+                </button>
+              </div>
+            </form>
+          )}
+          {adminStep !== 'email' && (
+            <form onSubmit={handleAdminPasswordSubmit} noValidate>
+              <p className="hint">
+                {adminStep === 'setup'
+                  ? `Primeira entrada de ${adminEmail}: crie sua senha.`
+                  : `Entrando como ${adminEmail}.`}
+              </p>
+              <label>
+                {adminStep === 'setup' ? 'Crie sua senha*' : 'Senha*'}
+                <input
+                  type="password"
+                  value={adminPassword}
+                  autoComplete={adminStep === 'setup' ? 'new-password' : 'current-password'}
+                  placeholder="Mínimo 8 caracteres"
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                />
+              </label>
+              {adminStep === 'setup' && (
+                <label>
+                  Repita a senha*
+                  <input
+                    type="password"
+                    value={adminPasswordConfirm}
+                    autoComplete="new-password"
+                    placeholder="Digite a mesma senha"
+                    onChange={(e) => setAdminPasswordConfirm(e.target.value)}
+                  />
+                </label>
+              )}
+              <div className="actions">
+                <button type="submit" className="btn-primary" disabled={adminBusy}>
+                  {adminBusy
+                    ? 'Aguarde…'
+                    : adminStep === 'setup'
+                      ? 'Criar senha e entrar'
+                      : 'Entrar'}
+                </button>
+                <button type="button" className="btn-ghost" onClick={() => setAdminStep('email')}>
+                  Trocar e-mail
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
 
       <main>
         <section className="card form-card">
@@ -420,8 +794,34 @@ export default function App() {
               {errors.birthday && <span className="field-error">{errors.birthday}</span>}
             </label>
 
+            <label>
+              {isVol ? 'WhatsApp*' : 'WhatsApp do aluno*'}
+              <input
+                type="tel"
+                inputMode="numeric"
+                value={form.studentWhatsApp}
+                maxLength={15}
+                placeholder="(21) 99999-9999"
+                onChange={(e) => setField('studentWhatsApp', e.target.value)}
+              />
+              {errors.studentWhatsApp && <span className="field-error">{errors.studentWhatsApp}</span>}
+            </label>
+
             {!isVol && (
               <>
+                <label>
+                  WhatsApp do responsável principal*
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    value={form.guardianWhatsApp}
+                    maxLength={15}
+                    placeholder="(21) 99999-9999"
+                    onChange={(e) => setField('guardianWhatsApp', e.target.value)}
+                  />
+                  {errors.guardianWhatsApp && <span className="field-error">{errors.guardianWhatsApp}</span>}
+                </label>
+
                 <div className="row">
                   <label>
                     Nome completo do pai
@@ -472,6 +872,70 @@ export default function App() {
                 </label>
               </>
             )}
+
+            <fieldset className="address-group">
+              <legend>Endereço*</legend>
+              <div className="row">
+                <label>
+                  CEP*
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={form.cep}
+                    maxLength={9}
+                    placeholder="25220-000"
+                    onChange={(e) => setField('cep', e.target.value)}
+                  />
+                  {errors.cep && <span className="field-error">{errors.cep}</span>}
+                </label>
+                <label>
+                  Cidade*
+                  <input
+                    type="text"
+                    value={form.city}
+                    maxLength={120}
+                    placeholder="Ex.: Duque de Caxias"
+                    onChange={(e) => setField('city', e.target.value)}
+                  />
+                  {errors.city && <span className="field-error">{errors.city}</span>}
+                </label>
+              </div>
+              <div className="row">
+                <label>
+                  Rua / avenida*
+                  <input
+                    type="text"
+                    value={form.street}
+                    maxLength={120}
+                    placeholder="Ex.: Rua das Flores"
+                    onChange={(e) => setField('street', e.target.value)}
+                  />
+                  {errors.street && <span className="field-error">{errors.street}</span>}
+                </label>
+                <label>
+                  Número*
+                  <input
+                    type="text"
+                    value={form.number}
+                    maxLength={20}
+                    placeholder="Ex.: 100"
+                    onChange={(e) => setField('number', e.target.value)}
+                  />
+                  {errors.number && <span className="field-error">{errors.number}</span>}
+                </label>
+              </div>
+              <label>
+                Bairro*
+                <input
+                  type="text"
+                  value={form.neighborhood}
+                  maxLength={120}
+                  placeholder="Ex.: Centro"
+                  onChange={(e) => setField('neighborhood', e.target.value)}
+                />
+                {errors.neighborhood && <span className="field-error">{errors.neighborhood}</span>}
+              </label>
+            </fieldset>
 
             <div className="actions">
               <button type="submit" className="btn-primary">
@@ -558,22 +1022,32 @@ export default function App() {
                           {r.motherName ? ` · Mãe: ${r.motherName}` : ''}
                         </span>
                       )}
-                    </div>
-                    <div className="reg-actions">
-                      <button type="button" onClick={() => startEdit(r)}>Editar</button>
-                      {deleteId === r.id ? (
-                        <>
-                          <button type="button" className="danger" onClick={() => confirmDelete(r.id)}>
-                            Confirmar remoção
-                          </button>
-                          <button type="button" onClick={() => setDeleteId(null)}>Cancelar</button>
-                        </>
-                      ) : (
-                        <button type="button" className="danger" onClick={() => setDeleteId(r.id)}>
-                          Remover
-                        </button>
+                      {admin && (
+                        <span className="reg-meta">
+                          WhatsApp: {r.studentWhatsApp}
+                          {!vol && r.guardianWhatsApp ? ` · WhatsApp do responsável: ${r.guardianWhatsApp}` : ''}
+                          {r.cep ? ` · CEP ${r.cep}` : ''}
+                          {r.street ? ` · ${r.street}, ${r.number} - ${r.neighborhood} - ${r.city}` : ''}
+                        </span>
                       )}
                     </div>
+                    {admin && (
+                      <div className="reg-actions">
+                        <button type="button" onClick={() => startEdit(r)}>Editar</button>
+                        {deleteId === r.id ? (
+                          <>
+                            <button type="button" className="danger" onClick={() => confirmDelete(r.id)}>
+                              Confirmar remoção
+                            </button>
+                            <button type="button" onClick={() => setDeleteId(null)}>Cancelar</button>
+                          </>
+                        ) : (
+                          <button type="button" className="danger" onClick={() => setDeleteId(r.id)}>
+                            Remover
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </article>
                 )
               })}
@@ -587,6 +1061,11 @@ export default function App() {
           Turma Mais Radical · Os cadastros ficam salvos neste navegador
           (localStorage). Para compartilhar a lista entre aparelhos, conecte um
           backend no futuro — veja o README.
+        </p>
+        <p>
+          <button type="button" className="footer-admin-link" onClick={openAdminLogin}>
+            Área do administrador
+          </button>
         </p>
       </footer>
     </div>
