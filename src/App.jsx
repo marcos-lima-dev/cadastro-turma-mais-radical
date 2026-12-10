@@ -1,22 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-const STORAGE_KEY = 'turma-mais-radical-registrations-v1'
-const ADMIN_ACCOUNTS_KEY = 'turma-mais-radical-admins-v1'
-const ADMIN_SESSION_KEY = 'turma-mais-radical-admin-session-v1'
-const ADMIN_SESSION_MS = 12 * 60 * 60 * 1000 // 12 horas
+const ADMIN_SESSION_KEY = 'turma-mais-radical-admin-token-v1'
 const KINSHIPS = ['Pai', 'Mãe', 'Avó', 'Avô', 'Tia', 'Tio', 'Irmã', 'Irmão', 'Outro']
 const MONTHS = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ]
 
-// ---------- administradores (login individual) ----------
-// ATENÇÃO — limitação desta versão standalone (sem servidor): o bloqueio
-// de edição/remoção é feito só no navegador (client-side). A senha fica
-// guardada apenas como hash com salt no localStorage DESTE navegador, e
-// um usuário com conhecimento técnico poderia contornar a trava no
-// navegador. A versão feita no Muse tem a trava também no servidor.
-// Nenhuma senha, token ou credencial está (nem pode estar) neste código.
+// ---------- backend (Vercel Functions + planilha do Google) ----------
+// Os cadastros ficam na planilha "Aniversariantes - Turma Mais Radical"
+// e passam pelo servidor (/api/*). Nada de localStorage: o que é salvo
+// aqui aparece em qualquer aparelho. Nenhuma senha, token ou credencial
+// está (nem pode estar) neste código — os segredos vivem nas variáveis
+// de ambiente da Vercel (ver README).
 const ADMIN_EMAILS = [
   { email: 'desousalimaoficial@gmail.com', name: 'Marcos' },
   { email: 'lourdesfotocartoriobeta@gmail.com', name: 'Lourdes' },
@@ -24,54 +20,65 @@ const ADMIN_EMAILS = [
 const adminByEmail = (email) =>
   ADMIN_EMAILS.find((a) => a.email === (email || '').trim().toLowerCase())
 
-// SHA-256 via Web Crypto (https/localhost); com fallback para um hash
-// simples com salt caso o Web Crypto não esteja disponível.
-async function sha256Hex(text) {
-  if (window.crypto && window.crypto.subtle) {
-    const buf = await window.crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(text),
-    )
-    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
-  }
-  let h1 = 0xdeadbeef
-  let h2 = 0x41c6ce57
-  for (let i = 0; i < text.length; i++) {
-    const ch = text.charCodeAt(i)
-    h1 = Math.imul(h1 ^ ch, 2654435761)
-    h2 = Math.imul(h2 ^ ch, 1597334677)
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
-  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0')
-}
-
-function loadAdminAccounts() {
+async function api(path, { method = 'GET', body, token } = {}) {
+  const headers = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (token) headers.Authorization = `Bearer ${token}`
+  let res
   try {
-    const parsed = JSON.parse(localStorage.getItem(ADMIN_ACCOUNTS_KEY) || '{}')
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    res = await fetch(path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
   } catch {
-    return {}
+    throw new Error('Não foi possível falar com o servidor. Confira a conexão e tente de novo.')
   }
-}
-
-function saveAdminAccounts(accounts) {
+  let data = {}
   try {
-    localStorage.setItem(ADMIN_ACCOUNTS_KEY, JSON.stringify(accounts))
+    data = await res.json()
   } catch {
-    // armazenamento indisponível
+    data = {}
   }
+  if (!res.ok) {
+    const err = new Error(data.error || 'Erro do servidor. Tente de novo.')
+    err.status = res.status
+    err.code = data.code || ''
+    err.fieldErrors = data.fieldErrors || null
+    throw err
+  }
+  return data
 }
 
+// Sessão do admin: só o token assinado pelo servidor, guardado na aba.
+// O token expira em 12h (validado no servidor); o nome/e-mail vêm do
+// próprio token, sem confiar em nada guardado no navegador.
 function loadAdminSession() {
   try {
-    const session = JSON.parse(localStorage.getItem(ADMIN_SESSION_KEY) || 'null')
-    if (!session || !session.email || !session.expiresAt) return null
-    if (Date.now() > session.expiresAt) return null
-    const admin = adminByEmail(session.email)
-    return admin ? { email: admin.email, name: admin.name } : null
+    const token = sessionStorage.getItem(ADMIN_SESSION_KEY)
+    if (!token) return null
+    const payload = JSON.parse(atob(token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')))
+    if (!payload.exp || Date.now() > payload.exp) return null
+    const admin = adminByEmail(payload.email)
+    return admin ? { email: admin.email, name: admin.name, token } : null
   } catch {
     return null
+  }
+}
+
+function saveAdminToken(token) {
+  try {
+    sessionStorage.setItem(ADMIN_SESSION_KEY, token)
+  } catch {
+    // sem sessão persistida: o login vale só nesta aba
+  }
+}
+
+function clearAdminToken() {
+  try {
+    sessionStorage.removeItem(ADMIN_SESSION_KEY)
+  } catch {
+    // nada para remover
   }
 }
 
@@ -217,19 +224,6 @@ function nextBirthday(iso) {
   return { date: next, days, age: next.getFullYear() - birthYear }
 }
 
-// ---------- armazenamento local ----------
-
-function loadRegistrations() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
 // Registros antigos (só de alunos) não têm personType: valem como aluno.
 const personTypeOf = (r) => (r.personType === 'voluntario' ? 'voluntario' : 'aluno')
 const isVolunteer = (r) => personTypeOf(r) === 'voluntario'
@@ -252,7 +246,9 @@ const emptyForm = {
 }
 
 export default function App() {
-  const [registrations, setRegistrations] = useState(loadRegistrations)
+  const [registrations, setRegistrations] = useState([])
+  const [listLoading, setListLoading] = useState(true)
+  const [backendError, setBackendError] = useState('')
   const [form, setForm] = useState(emptyForm)
   const [errors, setErrors] = useState({})
   const [warning, setWarning] = useState('')
@@ -264,21 +260,54 @@ export default function App() {
   // ---------- admin ----------
   const [admin, setAdmin] = useState(loadAdminSession)
   const [showAdminLogin, setShowAdminLogin] = useState(false)
-  const [adminStep, setAdminStep] = useState('email') // email | setup | password
+  const [adminStep, setAdminStep] = useState('email') // email | password
   const [adminEmail, setAdminEmail] = useState('')
   const [adminPassword, setAdminPassword] = useState('')
-  const [adminPasswordConfirm, setAdminPasswordConfirm] = useState('')
   const [adminError, setAdminError] = useState('')
   const [adminBusy, setAdminBusy] = useState(false)
   const adminLoginRef = useRef(null)
 
-  useEffect(() => {
+  // ---------- carregar a lista do servidor ----------
+  // A lista pública traz só nome, data e tipo. Quando um admin entra,
+  // a lista completa (com WhatsApp/CEP/endereço) é carregada de novo.
+  const loadPublicList = async () => {
+    setListLoading(true)
+    setBackendError('')
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(registrations))
-    } catch {
-      // armazenamento indisponível: a lista só vale nesta sessão
+      const data = await api('/api/registrations')
+      setRegistrations(Array.isArray(data.registrations) ? data.registrations : [])
+    } catch (err) {
+      setRegistrations([])
+      setBackendError(
+        err.code === 'BACKEND_NOT_CONFIGURED'
+          ? 'O backend ainda não foi configurado (falta a conta de serviço do Google nas variáveis de ambiente da Vercel). Nenhum cadastro foi perdido: assim que configurar, a lista volta. Veja o README.'
+          : err.message || 'Não foi possível carregar a lista. Tente recarregar a página.',
+      )
+    } finally {
+      setListLoading(false)
     }
-  }, [registrations])
+  }
+
+  const loadAdminList = async (token) => {
+    try {
+      const data = await api('/api/admin/registrations', { token })
+      setRegistrations(Array.isArray(data.registrations) ? data.registrations : [])
+      setBackendError('')
+    } catch (err) {
+      // Se a lista de admin falhar (ex.: sessão expirada), volta a pública.
+      setAdmin(null)
+      clearAdminToken()
+      loadPublicList()
+      setBackendError(err.message || 'A sessão de administrador expirou. Entre de novo.')
+    }
+  }
+
+  useEffect(() => {
+    if (admin?.token) loadAdminList(admin.token)
+    else loadPublicList()
+    // só na montagem
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (showAdminLogin && !admin && adminLoginRef.current) {
@@ -293,24 +322,17 @@ export default function App() {
     setAdminStep('email')
     setAdminError('')
     setAdminPassword('')
-    setAdminPasswordConfirm('')
   }
 
-  function startAdminSession(adminInfo) {
-    setAdmin(adminInfo)
-    try {
-      localStorage.setItem(
-        ADMIN_SESSION_KEY,
-        JSON.stringify({ email: adminInfo.email, expiresAt: Date.now() + ADMIN_SESSION_MS }),
-      )
-    } catch {
-      // sem sessão persistida: o login vale só nesta aba
-    }
+  function startAdminSession(adminInfo, token) {
+    const session = { ...adminInfo, token }
+    setAdmin(session)
+    saveAdminToken(token)
     setShowAdminLogin(false)
     setAdminEmail('')
     setAdminPassword('')
-    setAdminPasswordConfirm('')
     setAdminError('')
+    loadAdminList(token)
   }
 
   function handleAdminEmailSubmit(e) {
@@ -320,11 +342,9 @@ export default function App() {
       setAdminError('Este e-mail não é de um administrador. Só Marcos e Lourdes podem entrar.')
       return
     }
-    const accounts = loadAdminAccounts()
-    setAdminStep(accounts[found.email] ? 'password' : 'setup')
+    setAdminStep('password')
     setAdminError('')
     setAdminPassword('')
-    setAdminPasswordConfirm('')
   }
 
   async function handleAdminPasswordSubmit(e) {
@@ -334,44 +354,27 @@ export default function App() {
       setAdminError('Este e-mail não é de um administrador.')
       return
     }
+    if (adminPassword.length < 8) {
+      setAdminError('A senha precisa ter ao menos 8 caracteres.')
+      return
+    }
     setAdminBusy(true)
     setAdminError('')
     try {
-      const accounts = loadAdminAccounts()
-      if (adminStep === 'setup') {
-        if (accounts[found.email]) {
-          setAdminError('A senha deste administrador já foi definida. Use o login com senha.')
-          setAdminStep('password')
-          return
-        }
-        if (adminPassword.length < 8) {
-          setAdminError('A senha precisa ter ao menos 8 caracteres.')
-          return
-        }
-        if (adminPassword !== adminPasswordConfirm) {
-          setAdminError('As senhas não conferem. Digite a mesma senha nos dois campos.')
-          return
-        }
-        const salt = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
-        const hash = await sha256Hex(`${salt}:${adminPassword}`)
-        accounts[found.email] = { salt, hash }
-        saveAdminAccounts(accounts)
-        startAdminSession(found)
-        setSuccess(`Bem-vindo(a), ${found.name}! Você entrou como administrador.`)
+      const data = await api('/api/admin/login', {
+        method: 'POST',
+        body: { email: found.email, password: adminPassword },
+      })
+      startAdminSession(data.admin, data.token)
+      setSuccess(`Bem-vindo(a), ${found.name}! Você entrou como administrador.`)
+    } catch (err) {
+      if (err.code === 'ADMIN_PASSWORD_NOT_CONFIGURED') {
+        setAdminError(
+          'A senha deste administrador ainda não foi configurada no servidor. ' +
+            'Gere o hash da senha (scripts/generate-admin-hash.js) e coloque-o na variável de ambiente da Vercel, depois faça redeploy.',
+        )
       } else {
-        const account = accounts[found.email]
-        if (!account) {
-          setAdminError('A senha deste administrador ainda não foi definida. Volte e crie sua senha.')
-          setAdminStep('setup')
-          return
-        }
-        const hash = await sha256Hex(`${account.salt}:${adminPassword}`)
-        if (hash !== account.hash) {
-          setAdminError('Senha incorreta. Tente de novo.')
-          return
-        }
-        startAdminSession(found)
-        setSuccess(`Bem-vindo(a), ${found.name}! Você entrou como administrador.`)
+        setAdminError(err.message || 'Não foi possível entrar. Tente de novo.')
       }
     } finally {
       setAdminBusy(false)
@@ -383,12 +386,9 @@ export default function App() {
     setEditingId(null)
     setForm(emptyForm)
     setDeleteId(null)
-    try {
-      localStorage.removeItem(ADMIN_SESSION_KEY)
-    } catch {
-      // sem sessão para remover
-    }
+    clearAdminToken()
     setSuccess('Você saiu da área do administrador.')
+    loadPublicList()
   }
 
   const setField = (key, value) => {
@@ -497,7 +497,7 @@ export default function App() {
     return { ok: Object.keys(nextErrors).length === 0, parsed }
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
     // Edição só para administrador logado.
     if (editingId && !admin) {
@@ -509,7 +509,6 @@ export default function App() {
 
     const isVol = form.personType === 'voluntario'
     const record = {
-      id: editingId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       personType: form.personType,
       studentName: normalizeName(form.studentName),
       birthday: parsed.iso,
@@ -526,17 +525,36 @@ export default function App() {
       city: form.city.trim(),
     }
 
-    if (editingId) {
-      setRegistrations((list) => list.map((r) => (r.id === editingId ? record : r)))
-      setSuccess(`Cadastro de ${record.studentName} atualizado!`)
-    } else {
-      setRegistrations((list) => [...list, record])
-      setSuccess(`Cadastro de ${record.studentName} salvo!`)
+    try {
+      if (editingId) {
+        await api(`/api/registrations/${editingId}`, {
+          method: 'PUT',
+          body: record,
+          token: admin.token,
+        })
+        setSuccess(`Cadastro de ${record.studentName} atualizado!`)
+      } else {
+        await api('/api/registrations', { method: 'POST', body: record })
+        setSuccess(`Cadastro de ${record.studentName} salvo na planilha!`)
+      }
+      setForm(emptyForm)
+      setEditingId(null)
+      setErrors({})
+      if (admin?.token) await loadAdminList(admin.token)
+      else await loadPublicList()
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      // O cadastro NÃO foi salvo: mostra o erro e não diz que salvou.
+      if (err.fieldErrors) {
+        const next = { ...err.fieldErrors }
+        if (err.code === 'DUPLICATE') next.duplicate = err.message
+        setErrors(next)
+      } else if (err.code === 'DUPLICATE') {
+        setErrors({ duplicate: err.message })
+      } else {
+        setErrors({ duplicate: err.message || 'Não foi possível salvar. Tente de novo.' })
+      }
     }
-    setForm(emptyForm)
-    setEditingId(null)
-    setErrors({})
-    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   function startEdit(reg) {
@@ -572,11 +590,17 @@ export default function App() {
     setWarning('')
   }
 
-  function confirmDelete(id) {
+  async function confirmDelete(id) {
     if (!admin) return
-    setRegistrations((list) => list.filter((r) => r.id !== id))
-    setDeleteId(null)
-    setSuccess('Cadastro removido.')
+    try {
+      await api(`/api/registrations/${id}`, { method: 'DELETE', token: admin.token })
+      setDeleteId(null)
+      setSuccess('Cadastro removido.')
+      await loadAdminList(admin.token)
+    } catch (err) {
+      setDeleteId(null)
+      setErrors({ duplicate: err.message || 'Não foi possível remover. Tente de novo.' })
+    }
   }
 
   const filtered = useMemo(() => {
@@ -655,8 +679,10 @@ export default function App() {
         <section className="card admin-login" id="admin-login" ref={adminLoginRef}>
           <h2>Área do administrador</h2>
           <p className="hint">
-            Só Marcos e Lourdes entram aqui. Cada um define a própria senha na
-            primeira entrada (mínimo 8 caracteres).
+            Só Marcos e Lourdes entram aqui. A senha é verificada no servidor
+            (ela é a senha que cada um configurou nas variáveis de ambiente da
+            Vercel — veja o README). Se a senha ainda não foi configurada, o
+            login avisa.
           </p>
           {adminError && <p className="alert alert-error" role="alert">{adminError}</p>}
           {adminStep === 'email' && (
@@ -682,39 +708,21 @@ export default function App() {
           {adminStep !== 'email' && (
             <form onSubmit={handleAdminPasswordSubmit} noValidate>
               <p className="hint">
-                {adminStep === 'setup'
-                  ? `Primeira entrada de ${adminEmail}: crie sua senha.`
-                  : `Entrando como ${adminEmail}.`}
+                {`Entrando como ${adminEmail}.`}
               </p>
               <label>
-                {adminStep === 'setup' ? 'Crie sua senha*' : 'Senha*'}
+                {'Senha*'}
                 <input
                   type="password"
                   value={adminPassword}
-                  autoComplete={adminStep === 'setup' ? 'new-password' : 'current-password'}
+                  autoComplete="current-password"
                   placeholder="Mínimo 8 caracteres"
                   onChange={(e) => setAdminPassword(e.target.value)}
                 />
               </label>
-              {adminStep === 'setup' && (
-                <label>
-                  Repita a senha*
-                  <input
-                    type="password"
-                    value={adminPasswordConfirm}
-                    autoComplete="new-password"
-                    placeholder="Digite a mesma senha"
-                    onChange={(e) => setAdminPasswordConfirm(e.target.value)}
-                  />
-                </label>
-              )}
               <div className="actions">
                 <button type="submit" className="btn-primary" disabled={adminBusy}>
-                  {adminBusy
-                    ? 'Aguarde…'
-                    : adminStep === 'setup'
-                      ? 'Criar senha e entrar'
-                      : 'Entrar'}
+                  {adminBusy ? 'Aguarde…' : 'Entrar'}
                 </button>
                 <button type="button" className="btn-ghost" onClick={() => setAdminStep('email')}>
                   Trocar e-mail
@@ -980,6 +988,13 @@ export default function App() {
 
         <section className="card list-card">
           <h2>Lista de aniversariantes</h2>
+          {backendError && (
+            <p className="alert alert-warning" role="alert">{backendError}</p>
+          )}
+          {listLoading ? (
+            <p className="hint">Carregando a lista de aniversariantes…</p>
+          ) : (
+            <>
           <p className="hint">
             {registrations.length === 0
               ? 'A lista começa vazia — cadastre o primeiro aniversariante acima.'
@@ -1015,7 +1030,7 @@ export default function App() {
                       <span className="reg-date">
                         {d}/{m}{!vol && <> · faz {next.age} anos</>}
                       </span>
-                      {!vol && (
+                      {!vol && admin && r.guardianName && (
                         <span className="reg-meta">
                           Responsável: {r.guardianName} ({r.kinship})
                           {r.fatherName ? ` · Pai: ${r.fatherName}` : ''}
@@ -1053,14 +1068,16 @@ export default function App() {
               })}
             </div>
           ))}
+            </>
+          )}
         </section>
       </main>
 
       <footer>
         <p>
-          Turma Mais Radical · Os cadastros ficam salvos neste navegador
-          (localStorage). Para compartilhar a lista entre aparelhos, conecte um
-          backend no futuro — veja o README.
+          Turma Mais Radical · Os cadastros ficam guardados na planilha do
+          Google “Aniversariantes - Turma Mais Radical” e valem em qualquer
+          aparelho. Editar e remover só para administradores logados.
         </p>
         <p>
           <button type="button" className="footer-admin-link" onClick={openAdminLogin}>

@@ -9,16 +9,72 @@ sorrindo com estrelas coloridas), em versão otimizada: WebP, 1600px de
 largura, ~137 KB (`public/header-turma-mais-radical-1600.webp`), para não
 pesar o carregamento.
 
-> **Versão standalone:** os cadastros ficam salvos no navegador
-> (`localStorage`). A versão original feita no Muse usa um banco no servidor
-> e grava cada cadastro na planilha do Google **"Aniversariantes - Turma
-> Mais Radical"**; esta versão **NÃO escreve na planilha do Google** e
-> **NÃO sincroniza a lista entre aparelhos** — não há credencial nem chave
-> de API do Google neste código, e nunca deve haver uma, porque um site
-> estático não consegue guardar segredos. Os cadastros feitos aqui ficam
-> só no navegador de quem preencheu. No futuro, o `localStorage` pode ser
-> substituído por uma API / banco de dados sem mudar os campos nem a
-> validação.
+## Backend na Vercel (grátis) — como as funções funcionam de verdade
+
+O site já não usa `localStorage`: os cadastros vivem na planilha do Google
+**"Aniversariantes - Turma Mais Radical"** e passam pelas Vercel Functions
+em `api/` (Node, sem dependência nova — a autenticação com o Google é feita
+com JWT assinado com `node:crypto`). O plano **Hobby da Vercel é gratuito**
+e inclui as funções (1 milhão de chamadas/mês); a API do Google Sheets
+também é gratuita. Não há banco de dados pago nem outro serviço: a planilha
+é o banco de dados.
+
+### Rotas da API
+
+| Rota | Método | Quem pode usar | O que faz |
+| --- | --- | --- | --- |
+| `/api/registrations` | GET | Qualquer pessoa | Lista pública: **só** nome, data de aniversário e tipo (nunca WhatsApp, CEP ou endereço) |
+| `/api/registrations` | POST | Qualquer pessoa | Cria um cadastro, com a mesma validação do formulário no servidor (nomes, data real e não futura, aluno com ano ≥ 1996, WhatsApp com DDD, CEP, endereço obrigatório, duplicata bloqueada). Grava uma linha na planilha |
+| `/api/registrations/:id` | PUT / DELETE | Só admin logado | Edita / remove a linha da planilha (`:id` é o número da linha) |
+| `/api/admin/registrations` | GET | Só admin logado | Lista completa, com WhatsApp, CEP e endereço |
+| `/api/admin/login` | POST | Marcos e Lourdes | Login com e-mail + senha; devolve um token de sessão (12h) |
+
+Se o backend falhar (por exemplo, sem as variáveis de ambiente), a API
+responde com erro claro (503) e o formulário **mostra o erro e não diz que
+o cadastro foi salvo**.
+
+### Variáveis de ambiente na Vercel (nenhuma vai para o repositório)
+
+| Variável | Para que serve |
+| --- | --- |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL` | E-mail da conta de serviço do Google (ex.: `cadastro-turma@projeto.iam.gserviceaccount.com`) |
+| `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Chave privada da conta de serviço (o conteúdo do `.json`, com os `\n` no lugar das quebras de linha) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Alternativa às duas acima: o JSON inteiro da conta de serviço, numa só variável |
+| `ADMIN_PASSWORD_HASH_MARCOS` | Hash da senha do Marcos (formato `pbkdf2:100000:<salt>:<hash>`) |
+| `ADMIN_PASSWORD_HASH_LOURDES` | Hash da senha da Lourdes (mesmo formato) |
+| `SESSION_SECRET` | Segredo comprido e aleatório para assinar os tokens de sessão (gere com `openssl rand -hex 32`) |
+
+### Configuração passo a passo (o que ainda falta fazer)
+
+1. **Criar a conta de serviço no Google Cloud (grátis):**
+   - Abra [Google Cloud Console](https://console.cloud.google.com/) com a conta
+     `aniversariantesradicalmais@gmail.com` e crie (ou escolha) um projeto.
+   - Em **APIs e serviços → Biblioteca**, ative a **Google Sheets API**.
+   - Em **APIs e serviços → Credenciais → Criar credenciais → Conta de serviço**,
+     crie uma conta (nome ex.: `cadastro-turma-mais-radical`).
+   - Abra a conta de serviço → **Chaves → Adicionar chave → Criar nova chave →
+     JSON**. Baixe o arquivo `.json` (guarde-o com cuidado: ele é um segredo).
+2. **Partilhar a planilha com a conta de serviço:** abra a planilha
+   [Aniversariantes - Turma Mais Radical](https://docs.google.com/spreadsheets/d/1tCYFeOmudsRTicGDeeTGI4NusEC91F8ifvraQkbRLWc/edit),
+   clique em **Partilhar** e adicione o e-mail da conta de serviço
+   (o `client_email` do JSON) como **Editor**.
+3. **Definir as senhas dos administradores (cada um define a sua):** no seu
+   computador, rode `node scripts/generate-admin-hash.js`, digite a senha
+   (mínimo 8 caracteres, não aparece na tela) e copie a linha gerada.
+   **Nunca cole a senha nem o hash no GitHub ou no chat.**
+4. **Colocar as variáveis na Vercel:** no painel do projeto, **Settings →
+   Environment Variables**, adicione as variáveis da tabela acima (para
+   `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`, cole a chave com os `\n`; ou use
+   `GOOGLE_SERVICE_ACCOUNT_JSON` com o JSON inteiro). Depois faça **redeploy**
+   (Deployments → ⋯ → Redeploy), porque as funções só leem as variáveis no
+   deploy.
+5. **Testar:** abra o site, cadastre uma pessoa e confira se a linha aparece
+   na planilha; entre como admin e confira se Editar/Remover funcionam.
+
+> **Atenção:** sem as variáveis de ambiente, o site abre, mas a lista fica
+> vazia e o cadastro mostra erro claro — nada é salvo em silêncio e nada é
+> inventado. Isso é de propósito: é melhor o erro aparecer do que um cadastro
+> sumir.
 
 ## Campos
 
@@ -69,21 +125,16 @@ administrador logado.
 - Só entram dois administradores, cada um com login individual:
   - Marcos — desousalimaoficial@gmail.com
   - Lourdes — lourdesfotocartoriobeta@gmail.com
-- Na primeira entrada, cada um cria a própria senha (mínimo 8 caracteres).
-  A senha fica guardada **só como hash com salt** no `localStorage` deste
-  navegador — nunca em texto claro e nunca no código. Não há recuperação
-  de senha: se esquecer, é preciso limpar o registro de admin no navegador
-  e criar uma nova senha.
+- Cada um define a própria senha gerando o hash com
+  `node scripts/generate-admin-hash.js` e colocando-o na variável de
+  ambiente correspondente na Vercel (`ADMIN_PASSWORD_HASH_MARCOS` ou
+  `ADMIN_PASSWORD_HASH_LOURDES`). A senha é verificada **no servidor**,
+  contra o hash — nunca em texto claro e nunca no código. Não há
+  recuperação de senha: se esquecer, gere um novo hash e troque a variável
+  na Vercel, depois faça redeploy.
 - A sessão de administrador dura 12 horas e tem botão **"Sair"**.
 - WhatsApp, CEP e endereço só aparecem na lista para o administrador
-  logado.
-
-> **Limitação importante:** este site é estático e não tem servidor, então
-> a trava de administrador é **só no navegador (client-side)**. Ela impede
-> que um visitante comum edite ou remova, mas **não é tão forte quanto a
-> trava da versão do Muse, que também vale no servidor** — uma pessoa com
-> conhecimento técnico poderia contorná-la no navegador. Não trate esta
-> versão como segura contra isso.
+  logado — a lista pública nunca recebe esses campos, nem do servidor.
 
 ## Validação
 
@@ -120,7 +171,8 @@ administrador logado.
 - Editar (formulário pré-preenchido, com Salvar alterações / Cancelar) e
   remover com confirmação — **só para administradores logados** (ver
   "Área do administrador" acima). Visitantes não veem esses botões.
-- A lista começa vazia.
+- A lista começa vazia se a planilha estiver vazia; cada cadastro novo
+  aparece na planilha e na lista em qualquer aparelho.
 
 ## Rodar localmente
 
@@ -130,6 +182,11 @@ npm run dev
 ```
 
 Abra o endereço mostrado no terminal (geralmente http://localhost:5173).
+
+> O `npm run dev` / `vite preview` serve só o frontend: as rotas `/api/*`
+> não funcionam localmente sem a Vercel — para testar as funções, use
+> `vercel dev` (com as variáveis de ambiente num `.env.local`, que nunca
+> vai para o GitHub) ou o deploy da Vercel.
 
 Para gerar a versão de produção:
 
@@ -146,11 +203,13 @@ npm run preview
 3. Framework Preset: **Vite**.
 4. Build Command: `npm run build`.
 5. Output Directory: `dist`.
-6. Clique em **Deploy**.
+6. **Configure as variáveis de ambiente** da secção "Backend na Vercel"
+   (Settings → Environment Variables) — sem elas, o site abre mas o
+   cadastro não funciona.
+7. Clique em **Deploy**.
 
-O arquivo `vercel.json` já deixa esses valores registrados. Não há variável
-de ambiente nem segredo para configurar — não há senha, token ou dado
-pessoal neste repositório.
+O arquivo `vercel.json` já deixa esses valores registrados. As funções em
+`api/` são publicadas automaticamente pela Vercel como Serverless Functions.
 
 ## Estrutura
 
@@ -161,6 +220,17 @@ cadastro-turma-mais-radical/
 ├── vercel.json
 ├── vite.config.js
 ├── README.md
+├── api/
+│   ├── _lib/
+│   │   ├── sheets.js      # conta de serviço, planilha, sessão de admin
+│   │   └── validate.js    # validação server-side dos cadastros
+│   ├── registrations.js            # GET público / POST criar
+│   ├── registrations/[id].js       # PUT / DELETE (só admin)
+│   └── admin/
+│       ├── login.js                # POST login de admin
+│       └── registrations.js        # GET lista completa (só admin)
+├── scripts/
+│   └── generate-admin-hash.js      # gera o hash da senha do admin
 ├── public/
 │   └── header-turma-mais-radical-1600.webp
 └── src/
