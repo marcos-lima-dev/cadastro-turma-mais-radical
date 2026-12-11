@@ -163,12 +163,20 @@ administrador logado.
 
 ## Funcionalidades
 
-- Lista de aniversariantes na mesma página, organizada por mês, com alunos
-  e voluntários/professores (estes só com o selo "Voluntário / Professor",
-  sem idade).
-- Faixa **Próximos aniversários** com quantos dias faltam; alunos mostram
-  também quantos anos fazem, voluntários não mostram a idade.
-- Busca pelo nome.
+- Painel **Próximos aniversários** com só os 5 mais próximos (ordem de
+  proximidade, com virada do ano); quem faz aniversário hoje ganha o selo
+  verde "Hoje". O botão **Ver agenda completa** abre todos os próximos
+  aniversários na mesma ordem. Alunos mostram também quantos anos fazem,
+  voluntários não mostram a idade.
+- **Lista de aniversariantes** organizada por mês, com busca pelo nome
+  (sem diferenciar maiúscula/minúscula, resultado ao vivo), filtros por
+  mês (Todos + Jan–Dez, combináveis com a busca), contagem de
+  aniversariantes encontrados e paginação de 10 por página (anterior,
+  próxima e números; volta para a página 1 ao mudar busca ou filtro).
+  Alunos e voluntários/professores (estes só com o selo "Voluntário /
+  Professor", sem idade).
+- Indicadores com dados reais: **Alunos cadastrados** (só alunos, sem
+  voluntários) e **Aniversariantes este mês**.
 - Editar (formulário pré-preenchido, com Salvar alterações / Cancelar) e
   remover com confirmação — **só para administradores logados** (ver
   "Área do administrador" acima). Visitantes não veem esses botões.

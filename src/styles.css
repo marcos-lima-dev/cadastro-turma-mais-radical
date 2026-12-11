@@ -28,7 +28,140 @@ body {
   min-height: 100vh;
 }
 
-.page { max-width: 760px; margin: 0 auto; padding: 16px 16px 48px; }
+.page { max-width: 1080px; margin: 0 auto; padding: 16px 16px 48px; }
+.form-card { max-width: 760px; width: 100%; margin: 0 auto; }
+.admin-login { max-width: 760px; width: 100%; margin: 0 auto 20px; }
+
+/* ---------- indicadores ---------- */
+.indicators {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+}
+.indicator {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--white);
+  border: 3px solid var(--ink);
+  border-radius: 20px;
+  box-shadow: 6px 6px 0 var(--ink);
+  padding: 16px 18px;
+}
+.indicator-icon { font-size: 28px; }
+.indicator-number { font-size: 32px; font-weight: 900; line-height: 1; }
+.indicator-label { font-weight: 700; color: var(--muted); font-size: 14px; }
+@media (max-width: 560px) {
+  .indicators { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .indicator { flex-wrap: wrap; gap: 6px; padding: 12px; }
+  .indicator-number { font-size: 26px; }
+}
+
+/* ---------- painéis lado a lado (desktop) ---------- */
+.birthday-panels { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+@media (min-width: 900px) {
+  .birthday-panels { grid-template-columns: 5fr 7fr; }
+}
+
+/* ---------- destaques ---------- */
+.upcoming-date-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  background: var(--orange);
+  color: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 6px 8px;
+  line-height: 1.1;
+}
+.upcoming-date-badge strong { font-size: 20px; }
+.upcoming-date-badge span { font-size: 12px; font-weight: 800; text-transform: uppercase; }
+.upcoming-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.badge-today {
+  display: inline-block;
+  background: var(--green-bg);
+  color: var(--green-border);
+  border: 2px solid var(--green-border);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  width: fit-content;
+  margin-left: auto;
+}
+
+/* ---------- filtros de mês ---------- */
+.month-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.month-chip {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 8px 14px;
+  cursor: pointer;
+  min-height: 40px;
+}
+.month-chip.selected { background: var(--orange); color: #fff; }
+.month-count {
+  background: #fff;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 12px;
+  margin-left: 6px;
+}
+
+/* ---------- paginação ---------- */
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 20px;
+}
+.page-btn {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  min-width: 44px;
+  min-height: 44px;
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  cursor: pointer;
+  padding: 8px 12px;
+}
+.page-btn.current { background: var(--orange); color: #fff; }
+.page-btn:disabled { opacity: 0.4; cursor: default; }
+.page-ellipsis { font-weight: 800; color: var(--muted); padding: 0 2px; }
+
+/* ---------- agenda completa ---------- */
+.agenda-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(26, 26, 26, 0.55);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 16px;
+  overflow-y: auto;
+  z-index: 50;
+}
+.agenda-modal { width: 100%; max-width: 640px; max-height: calc(100vh - 48px); overflow-y: auto; }
 
 .confetti {
   display: flex;

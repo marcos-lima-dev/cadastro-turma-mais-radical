@@ -6,6 +6,8 @@ const MONTHS = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ]
+const MONTHS_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
+const PAGE_SIZE = 10
 
 // ---------- backend (Vercel Functions + planilha do Google) ----------
 // Os cadastros ficam na planilha "Aniversariantes - Turma Mais Radical"
@@ -255,6 +257,9 @@ export default function App() {
   const [success, setSuccess] = useState('')
   const [editingId, setEditingId] = useState(null)
   const [search, setSearch] = useState('')
+  const [monthFilter, setMonthFilter] = useState(0) // 0 = Todos, 1..12 = mês
+  const [listPage, setListPage] = useState(1)
+  const [showFullAgenda, setShowFullAgenda] = useState(false)
   const [deleteId, setDeleteId] = useState(null)
 
   // ---------- admin ----------
@@ -605,9 +610,13 @@ export default function App() {
 
   const filtered = useMemo(() => {
     const q = stripAccents(search)
-    const list = q
-      ? registrations.filter((r) => stripAccents(r.studentName).includes(q))
-      : registrations
+    let list = registrations
+    if (monthFilter > 0) {
+      list = list.filter((r) => Number(r.birthday.split('-')[1]) === monthFilter)
+    }
+    if (q) {
+      list = list.filter((r) => stripAccents(r.studentName).includes(q))
+    }
     return [...list].sort((a, b) => {
       const ma = Number(a.birthday.split('-')[1])
       const mb = Number(b.birthday.split('-')[1])
@@ -616,20 +625,49 @@ export default function App() {
       const db = Number(b.birthday.split('-')[2])
       return da - db || a.studentName.localeCompare(b.studentName, 'pt-BR')
     })
-  }, [registrations, search])
+  }, [registrations, search, monthFilter])
 
-  const upcoming = useMemo(
+  // Volta para a página 1 sempre que a busca ou o filtro de mês mudar.
+  useEffect(() => {
+    setListPage(1)
+  }, [search, monthFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const safePage = Math.min(listPage, totalPages)
+  const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+
+  // Páginas numeradas: mostra todas quando são poucas; com muitas,
+  // mostra a primeira, a última e uma janela ao redor da atual.
+  const pageNumbers = useMemo(() => {
+    if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1)
+    const pages = new Set([1, totalPages, safePage - 1, safePage, safePage + 1])
+    return [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b)
+  }, [totalPages, safePage])
+
+  const allUpcoming = useMemo(
     () =>
       registrations
         .map((r) => ({ ...r, next: nextBirthday(r.birthday) }))
-        .sort((a, b) => a.next.days - b.next.days)
-        .slice(0, 5),
+        .sort((a, b) => a.next.days - b.next.days),
     [registrations],
   )
 
+  const upcoming = useMemo(() => allUpcoming.slice(0, 5), [allUpcoming])
+
+  // Indicadores com os dados reais: só alunos contam como "Alunos
+  // cadastrados"; voluntários/professores não entram nesse total.
+  const totalStudents = useMemo(
+    () => registrations.filter((r) => !isVolunteer(r)).length,
+    [registrations],
+  )
+  const birthdaysThisMonth = useMemo(() => {
+    const currentMonth = new Date().getMonth() + 1
+    return registrations.filter((r) => Number(r.birthday.split('-')[1]) === currentMonth).length
+  }, [registrations])
+
   const byMonth = useMemo(() => {
     const groups = {}
-    filtered.forEach((r) => {
+    paginated.forEach((r) => {
       const month = Number(r.birthday.split('-')[1])
       if (!groups[month]) groups[month] = []
       groups[month].push(r)
@@ -638,7 +676,7 @@ export default function App() {
       .map(Number)
       .sort((a, b) => a - b)
       .map((month) => ({ month, items: groups[month] }))
-  }, [filtered])
+  }, [paginated])
 
   const isVol = form.personType === 'voluntario'
 
@@ -958,36 +996,66 @@ export default function App() {
           </form>
         </section>
 
-        {upcoming.length > 0 && (
-          <section className="card upcoming">
-            <h2>Próximos aniversários</h2>
+        <section className="indicators" aria-label="Indicadores da turma">
+          <div className="indicator">
+            <span className="indicator-icon" aria-hidden="true">👥</span>
+            <span className="indicator-number">{totalStudents}</span>
+            <span className="indicator-label">Alunos cadastrados</span>
+          </div>
+          <div className="indicator">
+            <span className="indicator-icon" aria-hidden="true">📅</span>
+            <span className="indicator-number">{birthdaysThisMonth}</span>
+            <span className="indicator-label">Aniversariantes este mês</span>
+          </div>
+        </section>
+
+        <div className="birthday-panels">
+        <section className="card upcoming">
+          <h2>Próximos aniversários</h2>
+          <p className="hint">Os 5 mais próximos.</p>
+          {upcoming.length === 0 ? (
+            <p className="empty">Nenhum aniversário cadastrado ainda.</p>
+          ) : (
             <div className="upcoming-list">
               {upcoming.map((r) => (
                 <div key={r.id} className="upcoming-item">
-                  <strong>{r.studentName}</strong>
-                  {isVolunteer(r) && (
-                    <span className="badge-volunteer">Voluntário / Professor</span>
+                  <span className="upcoming-date-badge">
+                    <strong>{String(r.next.date.getDate()).padStart(2, '0')}</strong>
+                    <span>{MONTHS_SHORT[r.next.date.getMonth()]}</span>
+                  </span>
+                  <span className="upcoming-info">
+                    <strong>{r.studentName}</strong>
+                    {isVolunteer(r) && (
+                      <span className="badge-volunteer">Voluntário / Professor</span>
+                    )}
+                    <span>
+                      {r.next.days === 0
+                        ? 'É hoje! 🎉'
+                        : r.next.days === 1
+                          ? 'em 1 dia'
+                          : `em ${r.next.days} dias`}
+                      {!isVolunteer(r) && <> · faz {r.next.age} anos</>}
+                    </span>
+                  </span>
+                  {r.next.days === 0 && (
+                    <span className="badge-today">✓ Hoje</span>
                   )}
-                  <span>
-                    {r.next.days === 0
-                      ? 'é hoje!'
-                      : r.next.days === 1
-                        ? 'em 1 dia'
-                        : `em ${r.next.days} dias`}
-                    {!isVolunteer(r) && <> · faz {r.next.age} anos</>}
-                  </span>
-                  <span className="upcoming-date">
-                    {String(r.next.date.getDate()).padStart(2, '0')}/
-                    {String(r.next.date.getMonth() + 1).padStart(2, '0')}
-                  </span>
                 </div>
               ))}
             </div>
-          </section>
-        )}
+          )}
+          {allUpcoming.length > 5 && (
+            <div className="actions" style={{ marginTop: 14 }}>
+              <button type="button" className="btn-primary" onClick={() => setShowFullAgenda(true)}>
+                📅 Ver agenda completa →
+              </button>
+            </div>
+          )}
+        </section>
 
         <section className="card list-card">
           <h2>Lista de aniversariantes</h2>
+          <p className="hint">Consulte por nome ou mês.</p>
           {backendError && (
             <p className="alert alert-warning" role="alert">{backendError}</p>
           )}
@@ -998,16 +1066,37 @@ export default function App() {
           <p className="hint">
             {registrations.length === 0
               ? 'A lista começa vazia — cadastre o primeiro aniversariante acima.'
-              : `${registrations.length} ${registrations.length === 1 ? 'cadastro' : 'cadastros'} · organizados por mês.`}
+              : `${filtered.length} ${filtered.length === 1 ? 'aniversariante encontrado' : 'aniversariantes encontrados'} · ${registrations.length} ${registrations.length === 1 ? 'cadastro' : 'cadastros'} no total.`}
           </p>
 
           <input
             type="search"
             className="search"
             value={search}
-            placeholder="Buscar pelo nome…"
+            placeholder="Buscar aniversariante…"
+            aria-label="Buscar aniversariante pelo nome"
             onChange={(e) => setSearch(e.target.value)}
           />
+
+          <div className="month-filters" role="group" aria-label="Filtrar por mês">
+            <button
+              type="button"
+              className={`month-chip ${monthFilter === 0 ? 'selected' : ''}`}
+              onClick={() => setMonthFilter(0)}
+            >
+              Todos
+            </button>
+            {MONTHS_SHORT.map((short, i) => (
+              <button
+                key={short}
+                type="button"
+                className={`month-chip ${monthFilter === i + 1 ? 'selected' : ''}`}
+                onClick={() => setMonthFilter(i + 1)}
+              >
+                {short}
+              </button>
+            ))}
+          </div>
 
           {filtered.length === 0 && registrations.length > 0 && (
             <p className="empty">Nenhuma pessoa encontrada com essa busca.</p>
@@ -1015,7 +1104,7 @@ export default function App() {
 
           {byMonth.map(({ month, items }) => (
             <div key={month} className="month-group">
-              <h3>{MONTHS[month - 1]}</h3>
+              <h3>{MONTHS[month - 1]} <span className="month-count">{items.length} {items.length === 1 ? 'pessoa' : 'pessoas'}</span></h3>
               {items.map((r) => {
                 const [y, m, d] = r.birthday.split('-')
                 const next = nextBirthday(r.birthday)
@@ -1068,9 +1157,87 @@ export default function App() {
               })}
             </div>
           ))}
+
+          {filtered.length > PAGE_SIZE && (
+            <nav className="pagination" aria-label="Paginação da lista de aniversariantes">
+              <button
+                type="button"
+                className="page-btn"
+                disabled={safePage === 1}
+                onClick={() => setListPage(safePage - 1)}
+                aria-label="Página anterior"
+              >
+                ‹
+              </button>
+              {pageNumbers.map((p, i) => (
+                <span key={p}>
+                  {i > 0 && pageNumbers[i - 1] !== p - 1 && <span className="page-ellipsis">…</span>}
+                  <button
+                    type="button"
+                    className={`page-btn ${p === safePage ? 'current' : ''}`}
+                    aria-current={p === safePage ? 'page' : undefined}
+                    onClick={() => setListPage(p)}
+                  >
+                    {p}
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                className="page-btn"
+                disabled={safePage === totalPages}
+                onClick={() => setListPage(safePage + 1)}
+                aria-label="Próxima página"
+              >
+                ›
+              </button>
+            </nav>
+          )}
             </>
           )}
         </section>
+        </div>
+
+        {showFullAgenda && (
+          <div className="agenda-overlay" role="dialog" aria-modal="true" aria-label="Agenda completa de aniversários" onClick={() => setShowFullAgenda(false)}>
+            <section className="card agenda-modal" onClick={(e) => e.stopPropagation()}>
+              <h2>Agenda completa</h2>
+              <p className="hint">Todos os próximos aniversários, do mais próximo ao mais distante.</p>
+              <div className="upcoming-list">
+                {allUpcoming.map((r) => (
+                  <div key={r.id} className="upcoming-item">
+                    <span className="upcoming-date-badge">
+                      <strong>{String(r.next.date.getDate()).padStart(2, '0')}</strong>
+                      <span>{MONTHS_SHORT[r.next.date.getMonth()]}</span>
+                    </span>
+                    <span className="upcoming-info">
+                      <strong>{r.studentName}</strong>
+                      {isVolunteer(r) && (
+                        <span className="badge-volunteer">Voluntário / Professor</span>
+                      )}
+                      <span>
+                        {r.next.days === 0
+                          ? 'É hoje! 🎉'
+                          : r.next.days === 1
+                            ? 'em 1 dia'
+                            : `em ${r.next.days} dias`}
+                        {!isVolunteer(r) && <> · faz {r.next.age} anos</>}
+                      </span>
+                    </span>
+                    {r.next.days === 0 && (
+                      <span className="badge-today">✓ Hoje</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="actions" style={{ marginTop: 16 }}>
+                <button type="button" className="btn-primary" onClick={() => setShowFullAgenda(false)}>
+                  Fechar
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
       </main>
 
       <footer>
